@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-hotapi"
-description = "ComfyUI custom nodes for HotAPI — unified pay-as-you-go AI video and image generation (Seedance 2.6, Wan 2.7/3.0, Seedream 5.5)."
-version = "0.1.0"
+description = "Uncensored ComfyUI custom nodes for HotAPI — Seedance 2.6, Wan 3.0, HappyWan, MiniMax H3, Seedream 5.5 (4K transparent PNGs), and FlashVSR 4K upscaling."
+version = "0.2.0"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
@@ -13,9 +13,9 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/Dikese411980/ComfyUI-HotAPI"
 Homepage = "https://hotapi.ai"
-Documentation = "https://hotapi.ai/en/docs/getting-started"
+Documentation = "https://hotapi.ai/en/integrations/comfyui"
 
 [tool.comfy]
 PublisherId = "hotapi"
-DisplayName = "HotAPI (Seedance 2.6, Wan 3.0, Seedream 5.5)"
+DisplayName = "HotAPI (Uncensored Seedance 2.6, Wan 3.0, Seedream 5.5, FlashVSR)"
 Icon = "https://hotapi.ai/favicon/android-chrome-192x192.png"

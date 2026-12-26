@@ -92,13 +92,13 @@ class TestClient(unittest.TestCase):
         poll1.json.return_value = {
             "id": "task_err",
             "status": "failed",
-            "error": {"code": "generation_failed", "message": "upstream timeout"},
+            "error": {"code": "generation_failed", "message": "gateway timeout"},
         }
         fake_session.post.return_value = post_resp
         fake_session.get.return_value = poll1
 
         c = client_mod.HotAPIClient(api_key="hk_live_test", session=fake_session)
-        with self.assertRaisesRegex(RuntimeError, "upstream timeout"):
+        with self.assertRaisesRegex(RuntimeError, "gateway timeout"):
             c.submit_and_poll("/v1/seedance-2.6-spicy/text-to-video", {"prompt": "hi"}, poll_interval=0)
 
     def test_tensor_roundtrip(self):
@@ -111,7 +111,7 @@ class TestClient(unittest.TestCase):
 
 class TestNodes(unittest.TestCase):
     def test_mappings_complete(self):
-        self.assertEqual(len(nodes_mod.NODE_CLASS_MAPPINGS), 7)
+        self.assertEqual(len(nodes_mod.NODE_CLASS_MAPPINGS), 10)
         self.assertEqual(set(nodes_mod.NODE_CLASS_MAPPINGS), set(nodes_mod.NODE_DISPLAY_NAME_MAPPINGS))
         for cls in nodes_mod.NODE_CLASS_MAPPINGS.values():
             it = cls.INPUT_TYPES()
@@ -173,10 +173,47 @@ class TestNodes(unittest.TestCase):
             self.assertNotIn("aspect_ratio", sp.call_args.args[1])
 
             edit = nodes_mod.HotAPISeedream55Edit()
-            img2, url2, tid2 = edit.generate(prompt="sunset lighting", image_url="https://cdn.example/src.png", aspect_ratio="16:9", api_key="hk_live_x")
+            img2, url2, tid2 = edit.generate(
+                prompt="sunset lighting",
+                image_url="https://cdn.example/src.png",
+                aspect_ratio="16:9",
+                background="transparent",
+                api_key="hk_live_x",
+            )
             self.assertEqual(tuple(img2.shape), (1, 8, 8, 3))
             self.assertEqual(sp.call_args.args[1]["image"], "https://cdn.example/src.png")
             self.assertEqual(sp.call_args.args[1]["aspect_ratio"], "16:9")
+            self.assertEqual(sp.call_args.args[1]["background"], "transparent")
+
+            with self.assertRaises(ValueError):
+                t2i.generate(prompt="x", output_format="jpeg", background="transparent", api_key="hk_live_x")
+
+    def test_happywan_t2v_and_i2v(self):
+        with mock.patch.object(nodes_mod.HotAPIClient, "submit_and_poll") as sp:
+            sp.return_value = {"id": "t_hw", "status": "succeeded", "output": {"video_url": "https://cdn.example/hw.mp4"}}
+            node = nodes_mod.HotAPIHappyWanVideo()
+            node.generate(prompt="lantern over water", duration_seconds=5, resolution="720p", api_key="hk_live_x")
+            self.assertEqual(sp.call_args.args[0], "/v1/happywan-spicy/text-to-video")
+            node.generate(prompt="animate", duration_seconds=6, image_url="https://cdn.example/a.png", api_key="hk_live_x")
+            self.assertEqual(sp.call_args.args[0], "/v1/happywan-spicy/image-to-video")
+
+    def test_minimax_h3_video(self):
+        with mock.patch.object(nodes_mod.HotAPIClient, "submit_and_poll") as sp:
+            sp.return_value = {"id": "t_h3", "status": "succeeded", "output": {"video_url": "https://cdn.example/h3.mp4"}}
+            node = nodes_mod.HotAPIMiniMaxH3Video()
+            vurl, tid = node.generate(prompt="slow pan", duration_seconds=5, resolution="1080p", ratio="16:9", api_key="hk_live_x")
+            self.assertEqual((vurl, tid), ("https://cdn.example/h3.mp4", "t_h3"))
+            self.assertEqual(sp.call_args.args[0], "/v1/minimax-h3-spicy")
+
+    def test_flashvsr_upscale(self):
+        with mock.patch.object(nodes_mod.HotAPIClient, "submit_and_poll") as sp:
+            sp.return_value = {"id": "t_vsr", "status": "succeeded", "output": {"video_url": "https://cdn.example/4k.mp4"}}
+            node = nodes_mod.HotAPIFlashVSRUpscale()
+            vurl, tid = node.upscale(video_url="https://cdn.example/draft.mp4", resolution="4k", api_key="hk_live_x")
+            self.assertEqual((vurl, tid), ("https://cdn.example/4k.mp4", "t_vsr"))
+            self.assertEqual(sp.call_args.args[0], "/v1/flashvsr-spicy")
+            with self.assertRaises(ValueError):
+                node.upscale(video_url="http://insecure.example/draft.mp4", api_key="hk_live_x")
 
     def test_get_balance(self):
         with mock.patch.object(

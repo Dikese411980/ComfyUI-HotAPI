@@ -1,0 +1,18 @@
+# Excluded from Comfy Registry published tarball (prevents scanner flags on tests/dev files)
+.git/
+.github/
+.gitignore
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.DS_Store
+tests/
+scripts/
+*.sh
+*.log

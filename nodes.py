@@ -287,9 +287,10 @@ class HotAPISeedream55T2I:
                     ["auto", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"],
                     {"default": "auto"},
                 ),
-                "output_format": (["png", "jpeg", "webp"], {"default": "png"}),
+                "output_format": (["png", "jpeg"], {"default": "png"}),
             },
             "optional": {
+                "background": (["auto", "transparent", "opaque"], {"default": "auto"}),
                 **_api_key_input(),
             },
         }
@@ -305,14 +306,19 @@ class HotAPISeedream55T2I:
         size: str = "2K",
         aspect_ratio: str = "auto",
         output_format: str = "png",
+        background: str = "auto",
         api_key: str = "",
     ) -> tuple[Any, str, str]:
+        if background == "transparent" and output_format != "png":
+            raise ValueError("background='transparent' requires output_format='png'.")
         client = HotAPIClient(api_key=api_key)
         payload: dict[str, Any] = {
             "prompt": prompt,
             "size": size,
             "output_format": output_format,
         }
+        if background and background != "auto":
+            payload["background"] = background
         if aspect_ratio and aspect_ratio != "auto":
             payload["aspect_ratio"] = aspect_ratio
         task = client.submit_and_poll("/v1/seedream-5.5-spicy/text-to-image", payload)
@@ -334,11 +340,12 @@ class HotAPISeedream55Edit:
                     ["auto", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"],
                     {"default": "auto"},
                 ),
-                "output_format": (["png", "jpeg", "webp"], {"default": "png"}),
+                "output_format": (["png", "jpeg"], {"default": "png"}),
             },
             "optional": {
                 "image": ("IMAGE",),
                 "image_url": ("STRING", {"default": "", "multiline": False}),
+                "background": (["auto", "transparent", "opaque"], {"default": "auto"}),
                 **_api_key_input(),
             },
         }
@@ -356,8 +363,11 @@ class HotAPISeedream55Edit:
         output_format: str = "png",
         image: Any = None,
         image_url: str = "",
+        background: str = "auto",
         api_key: str = "",
     ) -> tuple[Any, str, str]:
+        if background == "transparent" and output_format != "png":
+            raise ValueError("background='transparent' requires output_format='png'.")
         client = HotAPIClient(api_key=api_key)
         resolved_url = _resolve_image_url(client, image=image, image_url=image_url)
         payload: dict[str, Any] = {
@@ -366,12 +376,180 @@ class HotAPISeedream55Edit:
             "size": size,
             "output_format": output_format,
         }
+        if background and background != "auto":
+            payload["background"] = background
         if aspect_ratio and aspect_ratio != "auto":
             payload["aspect_ratio"] = aspect_ratio
         task = client.submit_and_poll("/v1/seedream-5.5-spicy/image-edit", payload)
         out_url = extract_media_url(task)
         tensor = download_image_as_tensor(out_url)
         return (tensor, out_url, str(task["id"]))
+
+
+class HotAPIHappyWanVideo:
+    """Generate a video (T2V or I2V) using HappyWan via HotAPI."""
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {
+            "required": {
+                "prompt": ("STRING", {"multiline": True, "default": ""}),
+                "duration_seconds": (
+                    "INT",
+                    {"default": 5, "min": -1, "max": 45, "step": 1, "tooltip": "2-45s, or -1 for auto."},
+                ),
+                "resolution": (["480p", "720p", "1080p"], {"default": "720p"}),
+                "ratio": (["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], {"default": "adaptive"}),
+                "generate_audio": ("BOOLEAN", {"default": True}),
+                "output_format": (["mp4", "mov"], {"default": "mp4"}),
+            },
+            "optional": {
+                "image": ("IMAGE",),
+                "image_url": ("STRING", {"default": "", "multiline": False}),
+                "last_frame_url": ("STRING", {"default": "", "multiline": False}),
+                "return_last_frame": ("BOOLEAN", {"default": False}),
+                **_api_key_input(),
+            },
+        }
+
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("video_url", "task_id")
+    FUNCTION = "generate"
+    CATEGORY = CATEGORY
+
+    def generate(
+        self,
+        prompt: str,
+        duration_seconds: int = 5,
+        resolution: str = "720p",
+        ratio: str = "adaptive",
+        generate_audio: bool = True,
+        output_format: str = "mp4",
+        image: Any = None,
+        image_url: str = "",
+        last_frame_url: str = "",
+        return_last_frame: bool = False,
+        api_key: str = "",
+    ) -> tuple[str, str]:
+        if duration_seconds != -1 and not (2 <= duration_seconds <= 45):
+            raise ValueError("duration_seconds must be 2-45 or -1 for auto.")
+        client = HotAPIClient(api_key=api_key)
+        payload: dict[str, Any] = {
+            "prompt": prompt,
+            "duration_seconds": int(duration_seconds),
+            "resolution": resolution,
+            "ratio": ratio,
+            "generate_audio": bool(generate_audio),
+            "output_format": output_format,
+            "return_last_frame": bool(return_last_frame),
+        }
+        has_image = image is not None or bool((image_url or "").strip())
+        if has_image:
+            payload["image_url"] = _resolve_image_url(client, image=image, image_url=image_url)
+            if (last_frame_url or "").strip():
+                payload["last_frame_url"] = last_frame_url.strip()
+            endpoint = "/v1/happywan-spicy/image-to-video"
+        else:
+            if not (prompt or "").strip():
+                raise ValueError("prompt is required for HappyWan text-to-video.")
+            endpoint = "/v1/happywan-spicy/text-to-video"
+        task = client.submit_and_poll(endpoint, payload)
+        return (extract_media_url(task), str(task["id"]))
+
+
+class HotAPIMiniMaxH3Video:
+    """Generate a video (T2V or I2V) using MiniMax H3 via HotAPI."""
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {
+            "required": {
+                "prompt": ("STRING", {"multiline": True, "default": ""}),
+                "duration_seconds": ("INT", {"default": 5, "min": 5, "max": 15, "step": 1}),
+                "resolution": (["480p", "768p", "1080p", "2k", "4k"], {"default": "768p"}),
+                "ratio": (["16:9", "9:16", "1:1"], {"default": "16:9"}),
+            },
+            "optional": {
+                "image": ("IMAGE",),
+                "image_url": ("STRING", {"default": "", "multiline": False}),
+                "last_frame_url": ("STRING", {"default": "", "multiline": False}),
+                "seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
+                **_api_key_input(),
+            },
+        }
+
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("video_url", "task_id")
+    FUNCTION = "generate"
+    CATEGORY = CATEGORY
+
+    def generate(
+        self,
+        prompt: str,
+        duration_seconds: int = 5,
+        resolution: str = "768p",
+        ratio: str = "16:9",
+        image: Any = None,
+        image_url: str = "",
+        last_frame_url: str = "",
+        seed: int = -1,
+        api_key: str = "",
+    ) -> tuple[str, str]:
+        if not (5 <= duration_seconds <= 15):
+            raise ValueError("duration_seconds must be 5-15 for MiniMax H3.")
+        client = HotAPIClient(api_key=api_key)
+        payload: dict[str, Any] = {
+            "prompt": prompt,
+            "duration_seconds": int(duration_seconds),
+            "resolution": resolution,
+            "ratio": ratio,
+        }
+        has_image = image is not None or bool((image_url or "").strip())
+        if has_image:
+            payload["image_url"] = _resolve_image_url(client, image=image, image_url=image_url)
+            if (last_frame_url or "").strip():
+                payload["last_frame_url"] = last_frame_url.strip()
+        if seed >= 0:
+            payload["seed"] = int(seed)
+        task = client.submit_and_poll("/v1/minimax-h3-spicy", payload)
+        return (extract_media_url(task), str(task["id"]))
+
+
+class HotAPIFlashVSRUpscale:
+    """Upscale a 1-30s MP4/MOV video to 720p, 1080p, 2k, or 4k via FlashVSR."""
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {
+            "required": {
+                "video_url": ("STRING", {"default": "", "multiline": False}),
+                "resolution": (["720p", "1080p", "2k", "4k"], {"default": "4k"}),
+            },
+            "optional": {
+                **_api_key_input(),
+            },
+        }
+
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("video_url", "task_id")
+    FUNCTION = "upscale"
+    CATEGORY = CATEGORY
+
+    def upscale(
+        self,
+        video_url: str,
+        resolution: str = "4k",
+        api_key: str = "",
+    ) -> tuple[str, str]:
+        cleaned = (video_url or "").strip()
+        if not cleaned.startswith("https://"):
+            raise ValueError("video_url must be a valid HTTPS URL (MP4/MOV, 1-30s, <= 100 MB).")
+        client = HotAPIClient(api_key=api_key)
+        task = client.submit_and_poll(
+            "/v1/flashvsr-spicy",
+            {"video_url": cleaned, "resolution": resolution},
+        )
+        return (extract_media_url(task), str(task["id"]))
 
 
 class HotAPIGetBalance:
@@ -402,8 +580,11 @@ NODE_CLASS_MAPPINGS = {
     "HotAPISeedance26I2V": HotAPISeedance26I2V,
     "HotAPIWan30Video": HotAPIWan30Video,
     "HotAPIWan27I2V": HotAPIWan27I2V,
+    "HotAPIHappyWanVideo": HotAPIHappyWanVideo,
+    "HotAPIMiniMaxH3Video": HotAPIMiniMaxH3Video,
     "HotAPISeedream55T2I": HotAPISeedream55T2I,
     "HotAPISeedream55Edit": HotAPISeedream55Edit,
+    "HotAPIFlashVSRUpscale": HotAPIFlashVSRUpscale,
     "HotAPIGetBalance": HotAPIGetBalance,
 }
 
@@ -412,7 +593,10 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "HotAPISeedance26I2V": "HotAPI Seedance 2.6 (Image to Video)",
     "HotAPIWan30Video": "HotAPI Wan 3.0 (Video)",
     "HotAPIWan27I2V": "HotAPI Wan 2.7 (Image to Video)",
+    "HotAPIHappyWanVideo": "HotAPI HappyWan (Video)",
+    "HotAPIMiniMaxH3Video": "HotAPI MiniMax H3 (Video)",
     "HotAPISeedream55T2I": "HotAPI Seedream 5.5 (Text to Image)",
     "HotAPISeedream55Edit": "HotAPI Seedream 5.5 (Image Edit)",
+    "HotAPIFlashVSRUpscale": "HotAPI FlashVSR (4K Upscale)",
     "HotAPIGetBalance": "HotAPI Get Balance",
 }

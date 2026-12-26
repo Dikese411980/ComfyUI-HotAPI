@@ -125,7 +125,7 @@ class HotAPIClient:
     def _headers(self) -> dict[str, str]:
         return {
             "Authorization": f"Bearer {self.api_key}",
-            "User-Agent": "ComfyUI-HotAPI/0.1.0",
+            "User-Agent": "ComfyUI-HotAPI/0.2.0",
         }
 
     def _raise_for_api_error(self, resp: requests.Response) -> None:
